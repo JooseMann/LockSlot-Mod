@@ -33,6 +33,12 @@ public class ServerNetworkHandlers {
                 int rowIndex = lock.index() / 9;
                 int colIndex = lock.index() % 9;
 
+                // Adjust the row and column index to account for offhand/armor slots, if needed
+                if (lock.index() < 0) {
+                    rowIndex = 4; // Additional row for armor, offhand, etc.
+                    colIndex = (lock.index() + 9) % 9; // Offset the index by 9 as to get positive values from % 9
+                }
+
                 // Check if we are adding or removing this LockInstance from the list
                 if (payload.use().equals(PacketData.PacketUse.LOCKING)) { // Adding
                     ServerLockedValues.pushLockedSlot(context.player().getUUID(), lock);
@@ -98,6 +104,13 @@ public class ServerNetworkHandlers {
                 // Calculate the row and column of the slot based on its index
                 int row = lockIndex / 9;
                 int col = lockIndex % 9;
+
+                // Check for a negative index. In that case, we are trying to lock something other than
+                // the core inventory (e.g., armor) and need to shift the row and col values to reflect that.
+                if (lockIndex < 0) {
+                    row = 4; // Additional row for armor, offhand, etc.
+                    col = (lockIndex + 9) % 9; // Offset the lock index by 9 as to get positive values from % 9
+                }
 
                 // Get the lock status
                 Optional<Boolean> isLocked = ServerLockedValues.getLockedMapArrayValue(uuid, row, col);
