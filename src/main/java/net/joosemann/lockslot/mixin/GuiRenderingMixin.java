@@ -6,6 +6,7 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -16,6 +17,10 @@ public class GuiRenderingMixin {
     @Inject(at = @At("HEAD"), method = "renderSlot")
     private void renderHotbarLocksMixin(GuiGraphics guiGraphics, int i, int j, DeltaTracker deltaTracker,
                                         Player player, ItemStack itemStack, int k, CallbackInfo ci) {
+        // Only display hotbar locks if not in creative/spectator mode (as functionality is disabled then).
+        GameType mode = player.gameMode();
+        if (mode == null || mode.equals(GameType.CREATIVE) || mode.equals(GameType.SPECTATOR)) return;
+
         // Base lock color in ARGB format.
         // Equal to the base color used elsewhere, but is slightly transparent to account for the hotbar background.
         int lockColor = 0xddff9c9c;
