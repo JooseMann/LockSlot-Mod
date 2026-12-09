@@ -18,14 +18,12 @@ import net.minecraft.client.gui.screens.inventory.*;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
-import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.GameType;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -51,67 +49,44 @@ public abstract class AbstractContainerScreenMixin {
     protected int topPos;
 
     @Unique
+    @Nullable
+    private final LocalPlayer player = Minecraft.getInstance().player;
+
+    @Unique
     private int numLocksToggled = 0;
 
     @Inject(at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/inventory/AbstractContainerScreen;getHoveredSlot(DD)Lnet/minecraft/world/inventory/Slot;"), method = "mouseClicked", cancellable = true)
     private void preventInventoryMouseClick(MouseButtonEvent mouseButtonEvent, boolean bl, CallbackInfoReturnable<Boolean> cir) {
-
-        LocalPlayer player = Minecraft.getInstance().player;
+        // Declare a few helper variables
         AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) (Object) this;
-
-        // If we are in creative or spectator mode, don't prevent any mouse clicks.
-        if (player != null && player.gameMode() != null) {
-            GameType gameMode = player.gameMode();
-            if (gameMode == GameType.CREATIVE || gameMode == GameType.SPECTATOR) return;
-        }
-
-        Slot slot = this.hoveredSlot;
-
-        // The slot can be null if it is in a part of the inventory that is not a slot,
-        // or if outside the inventory is clicked.
-        if (slot == null) {
-            LockSlot.LOGGER.warn("WARNING: Null slot can not be clicked!");
-            cir.setReturnValue(false);
-            return;
-        }
-        // Don't try preventing a click if this slot is marked as fake (as in, we can't store something there)
-        else if (slot.isFake()) {
-            LockSlot.LOGGER.warn("WARNING: Can not treat fake slot as locked!");
-            return;
-        }
-
-        // Helper variables
-        int adjustedIndex = calculateAdjustedIndex(slot);
-        boolean alwaysShow = adjustedIndex >= 0 && adjustedIndex <= 35;
-        ItemStack carriedItem = screen.getMenu().getCarried();
-        ItemStack currentItem = slot.getItem();
-
-        // Only prevent the mouse click if the slot is locked
-        // TODO: Make sure this is consistent across different screens
-        if (LockedValues.determineSlotLockStatus(adjustedIndex, alwaysShow, screen instanceof InventoryScreen)) {
-            // The last case where we don't want to consider preventing a mouse click is when:
-            // 1) Placing a carried item into an empty locked slot (first condition), or
-            // 2) Adding more of the same item to a non-empty, non-full locked slot (items match and
-            // slot is non-full [i.e., currentItem.count() < slot.getMaxStackSize(ItemStack) items]: second condition).
-            // As luck would have it, the code still works as intended in these case, but it still shows
-            // the "Slot is locked!" text. So, only show that text if not dealing with those cases.
-            if (player != null && !((slot.getItem().isEmpty() && carriedItem != null)
-                || (slot.getItem().is(carriedItem.getItem())) && currentItem.getCount() < slot.getMaxStackSize(currentItem))) {
-                // We aren't placing an item on an empty locked slot, and we aren't adding more of an item
-                // to a (non-full) stack in a locked slot. Display the "Slot is locked!" text.
-                player.displayClientMessage(Component.literal("Slot is locked!"), true);
-            }
-
+        // Determine if this click should be prevented, based on whether the slot is locked.
+        boolean shouldPreventClick = this.shouldPreventInput(screen);
+        if (shouldPreventClick) {
             // Cancel the mouse click.
             cir.setReturnValue(false);
             cir.cancel();
+
+            // Determine whether we should tell the player that the slot is locked.
+            // Send the message unless:
+            //   1) We add an item to an empty slot, or
+            //   2) We add more of the same item to a locked slot
+            if (this.hoveredSlot == null) return;
+            ItemStack slotItem = this.hoveredSlot.getItem();
+            ItemStack carriedItem = screen.getMenu().getCarried();
+            // Can add to an empty slot so long as the item in the slot is empty
+            boolean addToEmptySlot = slotItem.isEmpty();
+            // Can add more to an item if the items are equal and the stack isn't already full
+            boolean addMoreToSlot = slotItem.getItem().equals(carriedItem.getItem())
+                    && slotItem.getCount() < carriedItem.getItem().getDefaultMaxStackSize();
+            // Only in this case do we actually send the message
+            if (!addToEmptySlot && !addMoreToSlot) ClientHelperMethods.displayLockMessage(this.player);
         }
 
     }
 
     @Inject(at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/Slot;hasItem()Z"), method = "keyPressed", cancellable = true)
     private void keyPressEvent(KeyEvent keyEvent, CallbackInfoReturnable<Boolean> cir) {
-
+        // Helper variable, the current screen we are looking at.
         AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) (Object) this;
 
         // If the player tries to drop an item, make sure that the slot is not locked
@@ -120,139 +95,43 @@ public abstract class AbstractContainerScreenMixin {
         // to get the keybind's numerical code to compare with the given keyEvent.
         if (keyEvent.input() == InputConstants.getKey(Minecraft.getInstance().options.keyDrop.saveString()).getValue()) {
             // Treat this like it's a click.
-
-            LocalPlayer player = Minecraft.getInstance().player;
-
-            // Don't prevent throwing items if the player is in creative or spectator mode (functionality is disabled)
-            if (player != null && player.gameMode() != null) {
-                GameType gameMode = player.gameMode();
-                if (gameMode == GameType.CREATIVE || gameMode == GameType.SPECTATOR) return;
-            }
-
-            Slot slot = this.hoveredSlot;
-
-            // Don't attempt to prevent dropping an item on a null slot.
-            if (slot == null) {
-                LockSlot.LOGGER.warn("WARNING: Null slot can not be thrown!");
+            boolean shouldPreventDrop = this.shouldPreventInput(screen);
+            if (shouldPreventDrop) {
                 cir.setReturnValue(false);
-            }
-            // Don't try to prevent it on a fake slot, either.
-            else if (slot.isFake()) {
-                LockSlot.LOGGER.warn("WARNING: Fake slot can not be thrown!");
-            }
-            else {
-                // Helper variables
-                int adjustedIndex = calculateAdjustedIndex(slot);
-                boolean alwaysShow = adjustedIndex >= 0 && adjustedIndex <= 35;
-
-                // TODO: Make sure this is consistent across different screens
-                if (LockedValues.determineSlotLockStatus(adjustedIndex, alwaysShow, screen instanceof InventoryScreen)) {
-                    if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.displayClientMessage(Component.literal("Slot is locked!"), true);
-                    cir.setReturnValue(false);
-                }
+                ClientHelperMethods.displayLockMessage(this.player);
             }
         }
         // Locking slots mechanism
         // Like with keyDrop above, we wrap our custom keybind in InputConstants.getKey() to get the key's numerical code.
         else if (keyEvent.input() == InputConstants.getKey(HotkeyManager.getLockKeybind().saveString()).getValue()) {
-
-            // Only allow locking slots in the inventory
+            // Only allow locking slots in the inventory.
             if (!(screen instanceof InventoryScreen)) return;
 
-            LocalPlayer player = Minecraft.getInstance().player;
+            // Make sure the player is in a valid state (i.e., non-null and not in Creative/Spectator),
+            // otherwise the mod's functionality is disabled.
+            if (!ClientHelperMethods.validModState(this.player)) return;
 
-            if (player == null) return;
+            // Lock the slot itself.
+            this.lockSlot(this.player, this.hoveredSlot);
 
-            // If the player is in creative or spectator mode, don't allow them to lock slots (the feature is disabled)
-            if (player.gameMode() != null) {
-                GameType gameMode = player.gameMode();
-                if (gameMode == GameType.CREATIVE || gameMode == GameType.SPECTATOR) return;
-            }
-
-            Slot slot = this.hoveredSlot;
-
-            if (slot == null) {
-                LockSlot.LOGGER.warn("WARNING: Attempting to lock a null slot!");
-            }
-            else if (slot.isFake()) { // Disallow "fake" slots (such as the result crafting inventory slot)
-                LockSlot.LOGGER.warn("WARNING: Can not lock a fake slot!");
-            }
-            else {
-                // Given that we must be in the inventory to get here, we can safely take
-                // reference to the top-left slot as index 9 (as in the inventory), without
-                // worrying about different containers having different slot indexes.
-                Slot topLeftSlot = player.inventoryMenu.getSlot(9);
-
-                // Everything will be in reference to the top left slot.
-                // So, subtract the index, x, and y values respectively to base it on the top left slot.
-                int adjustedIndex = slot.index - topLeftSlot.index;
-                int adjustedX = slot.x - topLeftSlot.x;
-                int adjustedY = slot.y - topLeftSlot.y;
-
-                // Row and column of the slot in the inventory
-                int row = adjustedIndex / 9;
-                int col = adjustedIndex % 9;
-
-                // Boolean determining if this slot should always be shown or not.
-                // Our core inventory slots make up rows 0 - 3, with row 4 as an "extras" row.
-                // We don't always want to show the extras row, but do with the core inventory.
-                boolean alwaysEnabled = row >= 0 && row <= 3;
-
-                // Check if adjustedIndex < 0. In that case, we are trying to lock something other than
-                // the core inventory (e.g., armor) and need to shift the row and col values accordingly.
-                if (adjustedIndex < 0) {
-                    row = 4; // Additional row for armor, offhand, etc.
-                    col = (adjustedIndex + 9) % 9; // Offset the adjusted index by 9 as to get positive values from % 9
-                    alwaysEnabled = false; // Update alwaysEnabled
-                }
-
-                // isLocked reflects the updated value for this slot (i.e., now locked -> true)
-                boolean isLocked = LockedValues.swapLockedArrayValue(row, col);
-
-                // Push the now locked slot to the list of locked slots,
-                // or pop it from the list, depending on whether the slot is now locked or not.
-
-                LockInstance lock = new LockInstance(adjustedIndex, adjustedX, adjustedY, alwaysEnabled);
-
-                if (isLocked) {
-                    LockedValues.pushLockedSlot(lock);
-
-                    LockInstancePayload packet = new LockInstancePayload(lock, PacketData.PacketUse.LOCKING);
-                    ClientPlayNetworking.send(packet);
-                }
-                else {
-                    int rc = LockedValues.popLockedSlot(lock);
-
-                    // Make sure it was successfully popped
-                    // Display a console error if not
-                    if (rc == -1) {
-                        LockSlot.LOGGER.error("ERROR: Slot with item {} and (x, y) ({}, {}) was not popped from the list!", slot.getItem(), slot.x, slot.y);
-                    }
-
-                    LockInstancePayload packet = new LockInstancePayload(lock, PacketData.PacketUse.UNLOCKING);
-                    ClientPlayNetworking.send(packet);
-                }
-
-                // Play a sound effect when locking the slot
+            // Play a sound effect if we did actually lock this slot (i.e., not an invalid slot or error).
+            if (this.hoveredSlot != null && !this.hoveredSlot.isFake()) {
                 Minecraft client = Minecraft.getInstance();
                 SoundInstance sound = SimpleSoundInstance.forUI(SoundEvents.AMETHYST_CLUSTER_HIT, 1.0f, 1.0f);
                 client.getSoundManager().play(sound);
+            }
 
-                // Increment the number of total slots we've toggled
-                ++this.numLocksToggled;
+            // Increment the number of total slots we've toggled
+            this.numLocksToggled++;
 
-                // After a certain amount of locks activated (10 here),
-                // send a packet to make sure we haven't desynced from the server.
-                if (this.numLocksToggled % 10 == 0) {
-                    // Get all of our lock data as is
-                    PlayerLockData playerData = new PlayerLockData(player.getStringUUID(), LockedValues.getLockedList());
-
-                    // Write as a packet
-                    PlayerDataPayload payload = new PlayerDataPayload(playerData, PacketData.PacketUse.CHECK_DESYNC);
-
-                    // Send the packet to the server
-                    ClientPlayNetworking.send(payload);
-                }
+            // After a certain amount of locks activated (10 here),
+            // send a packet to make sure we haven't desynced from the server.
+            if (this.numLocksToggled % 10 == 0) {
+                // Get all of our lock data as is
+                PlayerLockData playerData = new PlayerLockData(this.player.getStringUUID(), LockedValues.getLockedList());
+                // Write as a packet and send it to the server
+                PlayerDataPayload payload = new PlayerDataPayload(playerData, PacketData.PacketUse.CHECK_DESYNC);
+                ClientPlayNetworking.send(payload);
             }
         }
     }
@@ -261,7 +140,6 @@ public abstract class AbstractContainerScreenMixin {
     protected void hotbarKeyPressMixin(KeyEvent keyEvent, CallbackInfoReturnable<Boolean> cir) {
         // Here, a key press triggered a hotkey to or from a hotbar slot.
         // We need to check and make sure that both the slot hovered over and the corresponding hotbar slot are *not* locked.
-
         boolean canPress = this.allowHotkeyPress(keyEvent.input());
         if (!canPress) {
             cir.setReturnValue(false);
@@ -273,7 +151,6 @@ public abstract class AbstractContainerScreenMixin {
     protected void hotbarMouseClickMixin(MouseButtonEvent mouseButtonEvent, CallbackInfo ci) {
         // Like with hotbarKeyPressMixin above, this triggers when a mouse hotkey is pressed.
         // We need to make sure that slots are not locked before we let this key press go through.
-
         boolean canPress = this.allowHotkeyPress(mouseButtonEvent.input());
         if (!canPress) ci.cancel();
     }
@@ -282,7 +159,9 @@ public abstract class AbstractContainerScreenMixin {
     public void renderLocksMixin(GuiGraphics guiGraphics, int i, int j, float f, CallbackInfo ci) {
         // Render any slots that are locked
 
+        // X and Y coordinate of the slot, which we'll need to render the lock background.
         int x, y;
+
         // We don't know what type of menu we're rendering at runtime
         // So we use a wildcard cast to get the screen, since screen.getMenu().getSlot(int) still works fine
         AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) (Object) this;
@@ -290,27 +169,21 @@ public abstract class AbstractContainerScreenMixin {
         // Don't try to render if there's no screen
         if (Minecraft.getInstance().screen == null) return;
 
-        LocalPlayer player = Minecraft.getInstance().player;
-
-        // Don't try to render if the player is in creative or spectator mode (when the functionality is disabled)
-        if (player != null && player.gameMode() != null) {
-            GameType gameMode = player.gameMode();
-            if (gameMode == GameType.CREATIVE || gameMode == GameType.SPECTATOR) return;
-        }
+        // Don't try to render if the player is in a state where mod functionality is disabled
+        if (!ClientHelperMethods.validModState(this.player)) return;
 
         ListIterator<LockInstance> itr = LockedValues.getLockedListIterator();
         LockInstance lock;
         Slot referenceSlot = screen.getMenu().getSlot(ClientHelperMethods.getTopLeftSlotIndex(screen));
 
+        // Now render each individual lock
         while (itr.hasNext()) {
+            lock = itr.next();
+
+            // Make sure to account for the first element
             if (itr.previousIndex() == -1) {
-                // At the start of the list, make sure to count the first element
-                itr.next();
                 lock = itr.previous();
                 itr.next();
-            }
-            else {
-                lock = itr.next();
             }
 
             // X and Y position for every slot, offset by the position of the reference (top left) slot and the top left of the container.
@@ -320,11 +193,10 @@ public abstract class AbstractContainerScreenMixin {
 
             // Some locks should not always be shown (e.g., armor slots)
             // We only show these slots in the inventory, as that is the only place we will see them
-            // TODO: Verify this!
             if (!lock.alwaysEnabled() && !(screen instanceof InventoryScreen)) continue;
 
-            // Render the locked icon itself
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, LockedValues.getLockRenderingId(), x, y, 0, 0, 16, 16, 16, 16);
+            // Render the lock icon itself, given by the color 0xffff9c9c (a light red in ARGB)
+            guiGraphics.fill(x, y, x + 16, y + 16, 0xffff9c9c);
         }
     }
 
@@ -379,23 +251,14 @@ public abstract class AbstractContainerScreenMixin {
         // Check if the hotbar slot itself is locked.
         if (LockedValues.determineSlotLockStatus(hotbarIndex)) {
             // The hotbar slot here is locked, we need to prevent the hotkey.
-            if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.displayClientMessage(Component.literal("Slot is locked!"), true);
+            ClientHelperMethods.displayLockMessage(this.player);
             return false;
         }
 
         // Now check if the other slot we want to hotkey to is locked.
-        // This slot will always be our hovered slot, so we base our calculations off of that.
-        int standardizedIndex = this.hoveredSlot.index - ClientHelperMethods.getTopLeftSlotIndex(screen);
-
-        // Create some helper variables for determining if this slot is locked.
-        int row = standardizedIndex / 9; // Row that the slot shows up on.
-        boolean alwaysShow = row >= 0 && row <= 3; // Whether this slot should always show or not.
-
-        // Now check if this slot is locked.
-        // Note that we could be dealing with slots where alwaysShow is false here, so we need to explicitly check that.
-        if (LockedValues.determineSlotLockStatus(standardizedIndex, alwaysShow, screen instanceof InventoryScreen)) {
-            // The hovered slot is locked, so we need to prevent this key press.
-            if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.displayClientMessage(Component.literal("Slot is locked!"), true);
+        if (this.shouldPreventInput(screen)) {
+            // The other slot is locked, so we need to prevent this key press.
+            ClientHelperMethods.displayLockMessage(this.player);
             return false;
         }
 
@@ -405,9 +268,97 @@ public abstract class AbstractContainerScreenMixin {
 
     @Unique
     private int calculateAdjustedIndex(Slot slot) {
-        if (Minecraft.getInstance().player == null) return -1;
+        if (this.player == null) return -1;
 
         // Calculate our slot index relative to the top-left inventory slot (index 9).
         return slot.index - ClientHelperMethods.getTopLeftSlotIndex((AbstractContainerScreen<?>) (Object) this);
+    }
+
+    /**
+     * This method determines if an input should be allowed to go through,
+     * depending on whether the corresponding slot is locked, then returns
+     * a boolean describing whether the input should be canceled.
+     *
+     * @param screen The current screen we are looking at.
+     * @return {@code true} if an input should be prevented, or {@code false} if nothing should be done.
+     */
+    @Unique
+    private boolean shouldPreventInput(AbstractContainerScreen<?> screen) {
+        // First ensure the mod's functionality is enabled.
+        if (!ClientHelperMethods.validModState(this.player)) return false;
+
+        // Don't attempt to prevent an input on a null slot.
+        // (Note: hoveredSlot is the slot that the input would affect).
+        if (this.hoveredSlot == null) return true;
+
+        // Now determine if this slot is locked.
+        int adjustedIndex = calculateAdjustedIndex(this.hoveredSlot);
+        boolean alwaysShow = (adjustedIndex >= 0 && adjustedIndex <= 35) || screen instanceof InventoryScreen;
+
+        // Then get the data from LockedValues, and use it to determine if this input should be canceled.
+        return LockedValues.determineSlotLockStatus(adjustedIndex, alwaysShow);
+    }
+
+    /**
+     * Locks the single slot given by {@code slot}.
+     *
+     * @param player The current player whose data needs to be updated.
+     * @param slot The slot to lock.
+     */
+    @Unique
+    private void lockSlot(Player player, @Nullable Slot slot) {
+        // Do nothing if the slot itself is null or fake.
+        // A "fake" slot is one where items can not be placed in it. For example, the result crafting slot.
+        if (slot == null || slot.isFake()) return;
+
+        // Note: We are in the inventory, so the top-left slot is always index 9.
+        Slot topLeftSlot = player.inventoryMenu.getSlot(9);
+
+        // Everything is in reference to the top-left slot.
+        // So, subtract the index, x, and y values respectively to base it on that.
+        int adjustedIndex = this.calculateAdjustedIndex(slot); // Does the calculation for us.
+        int adjustedX = slot.x - topLeftSlot.x;
+        int adjustedY = slot.y - topLeftSlot.y;
+
+        // Find the row and column of the slot in the inventory.
+        int row, col;
+
+        // Non-negative indexes indicate that we are in the core 36 inventory slots
+        if (adjustedIndex >= 0) {
+            // Default row/col calculations
+            row = adjustedIndex / 9;
+            col = adjustedIndex % 9;
+        }
+        else {
+            // Negative indexes indicate that we need to use the "extras" row.
+            row = 4; // Additional row (for armor, offhand, etc.) is denoted by index 4
+            col = (adjustedIndex + 9) % 9; // Offset the adjusted index by 9 as to get positive values from % 9
+        }
+
+        // Determines if this slot should always be shown or not.
+        // It only should be if we are in the core inventory, as additional slots are only rendered in the inventory.
+        // (Note: row is always >= 0 here, so we can check the core inventory rows 0 - 3 this way).
+        boolean alwaysEnabled = row <= 3;
+
+        // This reflects the updated value for this slot (i.e., now locked -> true)
+        boolean isLocked = LockedValues.swapLockedArrayValue(row, col);
+
+        // Create the LockInstance itself.
+        LockInstance lock = new LockInstance(adjustedIndex, adjustedX, adjustedY, alwaysEnabled);
+
+        // Push or pop the slot to or from the list of locked slots,
+        // and inform the server that this data has updated.
+        if (isLocked) {
+            LockedValues.pushLockedSlot(lock);
+            // Tell the server that this slot is now locked.
+            LockInstancePayload packet = new LockInstancePayload(lock, PacketData.PacketUse.LOCKING);
+            ClientPlayNetworking.send(packet);
+        }
+        else {
+            LockedValues.popLockedSlot(lock);
+            // Likewise, tell the server that this slot is now unlocked.
+            LockInstancePayload packet = new LockInstancePayload(lock, PacketData.PacketUse.UNLOCKING);
+            ClientPlayNetworking.send(packet);
+        }
     }
 }

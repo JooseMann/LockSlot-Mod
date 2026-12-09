@@ -4,7 +4,6 @@ import net.joosemann.lockslot.data.LockedValues;
 import net.joosemann.lockslot.util.ClientHelperMethods;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.ItemStack;
@@ -54,12 +53,12 @@ public abstract class AbstractContainerMenuMixin {
 
             // Helper variables
             int row = standardizedIndex / 9;
-            boolean alwaysShow = row >= 0 && row <= 3;
+            boolean alwaysShow = row >= 0 && row <= 3 || menu instanceof InventoryMenu;
 
             // Now determine if this slot is locked
-            if (LockedValues.determineSlotLockStatus(standardizedIndex, alwaysShow, menu instanceof InventoryMenu)) {
+            if (LockedValues.determineSlotLockStatus(standardizedIndex, alwaysShow)) {
                 // Slot is locked, prevent the item swap.
-                if (player != null) player.displayClientMessage(Component.literal("Slot is locked!"), true);
+                ClientHelperMethods.displayLockMessage(player);
                 ci.cancel();
             }
         }

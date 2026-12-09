@@ -2,10 +2,8 @@ package net.joosemann.lockslot.data;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.joosemann.lockslot.LockSlot;
 import net.joosemann.lockslot.util.LockInstance;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.resources.Identifier;
 
 import java.util.HashMap;
 import java.util.LinkedList;
@@ -28,8 +26,6 @@ public class LockedValues {
     // This acts as a cache when rendering locked icons, so we don't need to recalculate that top-left slot every frame.
     private static final HashMap<AbstractContainerScreen<?>, Integer> referenceSlotCache = new HashMap<>();
 
-    private static final Identifier lockRenderingId = Identifier.fromNamespaceAndPath(LockSlot.MOD_ID, "textures/gui/locked_slot_bkg.png");
-
     // Initializes lockedArray with the given boolean[][] `arr`.
     // Resets lockedArray to all false if `arr` is null.
     public static void lockedArrayInit(boolean[][] arr) {
@@ -42,10 +38,6 @@ public class LockedValues {
     public static void lockedListInit(List<LockInstance> list) {
         if (list == null) list = new LinkedList<>(); // Defaults to an empty list
         lockedList = new LinkedList<>(list);
-    }
-
-    public static Identifier getLockRenderingId() {
-        return lockRenderingId;
     }
 
     public static boolean getLockedValue(int i, int j) {
@@ -75,18 +67,17 @@ public class LockedValues {
         lockedList.add(lock); // Pushes to the end of the list
     }
 
-    // Returns the index of the now-popped slot, or -1 if the slot is not found
-    public static int popLockedSlot(LockInstance given) {
+    // Removes the given LockInstance from the list of locked slots
+    public static void popLockedSlot(LockInstance given) {
         // Need to find where the right slot to remove is, iterate through the list to find it
         ListIterator<LockInstance> itr = lockedList.listIterator();
-        int index = 0;
 
         // Keep looping through the iterator until finding the given slot
         while (itr.hasNext()) {
             LockInstance lock = itr.next();
 
             // Make sure we account for the first element here
-            if (index == 0) {
+            if (itr.previousIndex() == -1) {
                 lock = itr.previous();
                 itr.next();
             }
@@ -99,14 +90,10 @@ public class LockedValues {
 
                 // Remove this element from the list
                 lockedList.remove(itr.nextIndex() - 1);
-                return index;
+                return;
             }
-
-            ++index;
         }
-
-        // Slot not found, return -1
-        return -1;
+        // Otherwise, the slot isn't found - do nothing.
     }
 
     public static int tryGetReferenceSlotIndex(AbstractContainerScreen<?> screen) {
@@ -121,11 +108,11 @@ public class LockedValues {
         referenceSlotCache.put(screen, index);
     }
 
-    public static boolean determineSlotLockStatus(int adjustedIndex, boolean alwaysShow, boolean isInventory) {
+    public static boolean determineSlotLockStatus(int adjustedIndex, boolean alwaysShow) {
         // If we are dealing with locks that should not always be shown,
         // then they shouldn't always prevent drops / clicks, too.
         // This prevents locks in the inventory from interfering with other screens.
-        if (!alwaysShow && !isInventory) return false;
+        if (!alwaysShow) return false;
 
         // Get the row and column of the slot from its index (relative to the top-left inventory slot)
         int row = adjustedIndex / 9;
