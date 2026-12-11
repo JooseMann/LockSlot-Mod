@@ -122,12 +122,21 @@ public class ClientHelperMethods extends LockedValues {
             while (reader.hasNextLine()) {
                 String line = reader.nextLine();
 
-                // Get the data for SHOULD_LOCK_PICKUPS
+                /* Get the corresponding configuration data */
+
+                // SHOULD_LOCK_PICKUPS
                 if (line.contains("should_lock_pickups")) {
-                    // Cut down the line from `"should_lock_pickups": "[data]"` to just `"[data]"`
-                    // So take everything from after the colon and space
-                    String data = line.substring(line.indexOf(':') + 2);
+                    // Cut down the line from `"should_lock_pickups": "[data]",` to just `"[data]"`
+                    // So take the substring from ": " to ","
+                    String data = line.substring(line.indexOf(':') + 2, line.lastIndexOf(','));
                     LockConfigData.setShouldLockPickups(gson.fromJson(data, boolean.class));
+                }
+                // RENDER_IN_HUD
+                if (line.contains("should_render_in_hud")) {
+                    // Same as above, but there's no comma at the end of the JSON file here
+                    // So instead take everything after ": "
+                    String data = line.substring(line.indexOf(':') + 2);
+                    LockConfigData.setShouldRenderHUDLocks(gson.fromJson(data, boolean.class));
                 }
             }
         } catch (IOException e) {

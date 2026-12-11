@@ -7,5 +7,6 @@
   "itemTooltip.lock-slot.lock_indicator.3": "Please do not use!",
   "title.lock-slot.config": "LockSlot Mod Configuration",
   "category.lock-slot.config": "Locked Slots Behavior",
-  "lock_pickups.lock-slot.config": "Lock Item Pickups"
+  "lock_pickups.lock-slot.config": "Lock Item Pickups",
+  "render_in_HUD.lock-slot.config": "Render Lock Icons on Hotbar"
 }

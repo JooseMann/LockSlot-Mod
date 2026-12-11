@@ -22,6 +22,11 @@ public class LockConfigData {
     @Environment(EnvType.CLIENT) private static boolean SHOULD_LOCK_PICKUPS = true;
     @Environment(EnvType.SERVER) private static final Map<UUID, Boolean> SHOULD_LOCK_PICKUPS_BY_PLAYER = new HashMap<>();
 
+    // Whether lock icons should be rendered in the HUD or not.
+    // True -> Locks are rendered on the hotbar - Default
+    // False -> Locks are not rendered on the hotbar
+    @Environment(EnvType.CLIENT) private static boolean RENDER_IN_HUD = true;
+
     /* Getters */
 
     @Environment(EnvType.CLIENT)
@@ -37,6 +42,11 @@ public class LockConfigData {
         return Optional.empty();
     }
 
+    @Environment(EnvType.CLIENT)
+    public static boolean shouldRenderHUDLocks() {
+        return RENDER_IN_HUD;
+    }
+
     /* Setters */
 
     @Environment(EnvType.CLIENT)
@@ -48,5 +58,10 @@ public class LockConfigData {
     public static void setShouldLockPickupsForPlayer(UUID uuid, boolean newValue) {
         // Note: This overwrites whatever was here previously.
         SHOULD_LOCK_PICKUPS_BY_PLAYER.put(uuid, newValue);
+    }
+
+    @Environment(EnvType.CLIENT)
+    public static void setShouldRenderHUDLocks(boolean newValue) {
+        RENDER_IN_HUD = newValue;
     }
 }

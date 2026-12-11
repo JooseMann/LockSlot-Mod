@@ -1,5 +1,6 @@
 package net.joosemann.lockslot.mixin;
 
+import net.joosemann.lockslot.data.LockConfigData;
 import net.joosemann.lockslot.data.LockedValues;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.Gui;
@@ -17,6 +18,9 @@ public class GuiRenderingMixin {
     @Inject(at = @At("HEAD"), method = "renderSlot")
     private void renderHotbarLocksMixin(GuiGraphics guiGraphics, int i, int j, DeltaTracker deltaTracker,
                                         Player player, ItemStack itemStack, int k, CallbackInfo ci) {
+        // First make sure that we should be rendering in the HUD (by the config option)
+        if (!LockConfigData.shouldRenderHUDLocks()) return;
+
         // Only display hotbar locks if not in creative/spectator mode (as functionality is disabled then).
         GameType mode = player.gameMode();
         if (mode == null || mode.equals(GameType.CREATIVE) || mode.equals(GameType.SPECTATOR)) return;

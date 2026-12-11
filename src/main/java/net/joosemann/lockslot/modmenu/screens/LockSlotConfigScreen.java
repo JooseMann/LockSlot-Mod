@@ -63,6 +63,23 @@ public class LockSlotConfigScreen {
                 .setSaveConsumer(LockConfigData::setShouldLockPickups)
                 .build());
 
+        // Now create a config entry for rendering locks on the hotbar
+        entryBuilder = builder.entryBuilder();
+
+        String renderHUDLocksTooltip = """
+                Toggle whether lock icons should be rendered on the hotbar.
+                Yes -> Locks are rendered on the HUD.
+                No -> Locks are NOT rendered on the HUD.""";
+
+        // Configure it, add it to the config page
+        category.addEntry(entryBuilder
+                .startBooleanToggle(Component.translatable("render_in_HUD.lock-slot.config"),
+                        LockConfigData.shouldRenderHUDLocks())
+                .setDefaultValue(true)
+                .setTooltip(Component.literal(renderHUDLocksTooltip))
+                .setSaveConsumer(LockConfigData::setShouldRenderHUDLocks)
+                .build());
+
         // Specify what to do to save the config. In our case, save it to a .json in writeConfigToFile()
         builder.setSavingRunnable(LockSlotConfigScreen::writeConfigToFile);
 
@@ -74,16 +91,18 @@ public class LockSlotConfigScreen {
         // Base config
         String lockCfg = """
                 {
-                    "should_lock_pickups": "%s"
+                    "should_lock_pickups": "%s",
+                    "should_render_in_hud": "%s"
                 }
                 """;
 
         // Serialize the data with GSON
         Gson gson = new Gson();
-        String data = gson.toJson(LockConfigData.shouldLockPickups());
+        String opt1 = gson.toJson(LockConfigData.shouldLockPickups());
+        String opt2 = gson.toJson(LockConfigData.shouldLockPickups());
 
         // Then add our data to the base config
-        lockCfg = String.format(lockCfg, data);
+        lockCfg = String.format(lockCfg, opt1, opt2);
 
         // Declare the config file, file may or may not exist
         File cfgFile = new File(CONFIG_FILE_PATH);
@@ -110,8 +129,9 @@ public class LockSlotConfigScreen {
                 // We are on a dedicated server, so the player should be non-null.
                 LocalPlayer player = Minecraft.getInstance().player;
                 if (player != null) {
-                    // Send a C2S packet to inform the server of the config update.
-                    ModConfigPayload packet = new ModConfigPayload(LockConfigData.shouldLockPickups(), PacketData.PacketUse.UPDATE_LOCK_DATA);
+                    // Send a C2S packet to inform the server of the relevant config update.
+                    // Some configuration is irrelevant to the server, so only send what the server needs.
+                    ModConfigPayload packet = new ModConfigPayload(LockConfigData.shouldLockPickups(), PacketData.PacketUse.UPDATE_CONFIG);
                     ClientPlayNetworking.send(packet);
                 }
             }
