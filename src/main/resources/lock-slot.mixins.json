@@ -15,6 +15,7 @@
   },
   "client": [
     "AbstractContainerScreenMixin",
-    "GuiRenderingMixin"
+    "GuiRenderingMixin",
+    "MinecraftMixin"
   ]
 }
